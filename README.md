@@ -32,6 +32,8 @@ Early development.
 - [ ] Device clock check
 - [ ] Run via adb command and return results as JSON
 
-## Running tests
+## How to run tests
 
+```
 ./gradlew :core:test
+```
