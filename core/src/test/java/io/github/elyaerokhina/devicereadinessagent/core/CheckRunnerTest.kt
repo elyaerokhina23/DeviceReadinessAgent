@@ -1,8 +1,10 @@
 package io.github.elyaerokhina.devicereadinessagent.core
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.delay
 
 class CheckRunnerTest {
 
@@ -10,15 +12,15 @@ class CheckRunnerTest {
         override val id: String,
         private val result: CheckResult
     ) : Check {
-        override fun run(): CheckResult = result
+        override suspend fun run(): CheckResult = result
     }
 
     private class ThrowingCheck(override val id: String) : Check {
-        override fun run(): CheckResult = throw IllegalStateException("нет сети")
+        override suspend fun run(): CheckResult = throw IllegalStateException("нет сети")
     }
 
     @Test
-    fun `runs all checks and returns their results in order`() {
+    fun `runs all checks and returns their results in order`() = runTest {
         val passed = FakeCheck("memory", CheckResult.Passed("memory", 5))
         val failed = FakeCheck("disk", CheckResult.Failed("disk", 5, "свободно 200 МБ, нужно 500"))
         val runner = CheckRunner(listOf(passed, failed))
@@ -31,7 +33,7 @@ class CheckRunnerTest {
     }
 
     @Test
-    fun `failing check becomes Error and does not stop the others`() {
+    fun `failing check becomes Error and does not stop the others`() = runTest {
         val memoryCheck = FakeCheck("memory", CheckResult.Passed("memory", 5))
         val networkCheck = ThrowingCheck("network")
         val diskCheck = FakeCheck("disk", CheckResult.Failed("disk", 5, "не хватает места"))
@@ -43,5 +45,22 @@ class CheckRunnerTest {
         assertTrue(results[1] is CheckResult.Error)
         assertEquals("network", results[1].checkId)
         assertEquals(CheckResult.Failed("disk", 5, "не хватает места"), results[2])
+    }
+
+    @Test
+    fun `slow check times out and the next check still returns a result`() = runTest {
+        val slowCheck = object : Check {
+            override val id = "slow"
+            override suspend fun run(): CheckResult {
+                delay(11_000)
+                return CheckResult.Passed(id, 11_000)
+            }
+        }
+        val diskResult = CheckResult.Passed("disk", 5)
+        val diskCheck = FakeCheck("disk", diskResult)
+        val results = CheckRunner(listOf(slowCheck, diskCheck)).runAll()
+        assertTrue("Медленная проверка должна вернуть Error", results[0] is CheckResult.Error)
+        assertEquals("slow", results[0].checkId)
+        assertEquals(diskResult, results[1])
     }
 }
